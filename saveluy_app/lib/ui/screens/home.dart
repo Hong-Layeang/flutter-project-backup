@@ -8,8 +8,6 @@ import 'analysis.dart';
 import '../../data/repositories/categoryRepository.dart';
 import '../../models/category.dart';
 import '../../data/repositories/habitRepository.dart';
-import '../../models/habit.dart';
-import '../../utils/databaseHelper.dart';
 import '../../utils/databaseHelper.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -26,20 +24,17 @@ class _HomeScreenState extends State<HomeScreen> {
   late HomeDataRepository _homeDataRepository;
   final CategoryRepository _categoryRepo = CategoryRepository();
   final HabitRepository _habitRepo = HabitRepository();
-  late Future<HomeData?> _homeDataFuture;
 
   @override
   void initState() {
     super.initState();
     _homeDataRepository = HomeDataRepository();
-    _homeDataFuture = _loadHomeData();
   }
 
   Future<HomeData?> _loadHomeData() async {
-    // Prefer building category activity from user categories if present.
+    // category
     final userCategories = await _categoryRepo.getAllCategories();
     if (userCategories.isNotEmpty) {
-      // Build simple activity metrics from recent logs and habit names.
       final habits = await _habitRepo.getAllHabits();
       final db = DatabaseHelper();
       final DateTime now = DateTime.now();
@@ -49,16 +44,22 @@ class _HomeScreenState extends State<HomeScreen> {
         final cname = c.name.toLowerCase();
         int count = 0;
         for (final h in habits) {
-          final n = h.name.toLowerCase();
-          bool match = false;
-          if (cname.contains('saving')) match = n.contains('saving');
-          if (cname.contains('food') || cname.contains('drink')) {
-            match = n.contains('coffee') || n.contains('meal') || n.contains('snack');
+          bool match = (h.categoryId != null && h.categoryId == c.id) ||
+              (h.categoryName != null && h.categoryName!.toLowerCase() == cname);
+
+          if (!match) {
+            final n = h.name.toLowerCase();
+            if (cname.contains('saving')) match = n.contains('saving');
+            if (!match && (cname.contains('food') || cname.contains('drink'))) {
+              match = n.contains('coffee') || n.contains('meal') || n.contains('snack');
+            }
+            if (!match && (cname.contains('impulse') || cname.contains('shopping'))) {
+              match = n.contains('online shopping');
+            }
           }
-          if (cname.contains('impulse') || cname.contains('shopping')) {
-            match = n.contains('online shopping');
-          }
+
           if (!match) continue;
+
           final logs = await db.getDailyLogs(h.id);
           for (final log in logs) {
             final d = DateTime.parse(log['date'].toString());
@@ -93,7 +94,14 @@ class _HomeScreenState extends State<HomeScreen> {
         ));
       }
 
-      final params = MockData.getDefaultHomeDataParams();
+      // Calculate dynamic score from actual habit data
+      final allHabitMaps = habits.map((h) => h.toMap()).toList();
+      final allLogs = await db.getAllDailyLogs();
+      final params = await MockData.calculateDynamicHomeDataParams(
+        allHabits: allHabitMaps,
+        allLogs: allLogs,
+      );
+      
       return HomeData(
         id: 'home_data_default',
         overallScore: params['overallScore'],
@@ -105,7 +113,16 @@ class _HomeScreenState extends State<HomeScreen> {
     // Fallback to stored home data if no user categories exist.
     final homeData = await _homeDataRepository.getHomeData('home_data_default');
     if (homeData == null) {
-      final params = MockData.getDefaultHomeDataParams();
+      // For fallback, also calculate dynamic score
+      final habits = await _habitRepo.getAllHabits();
+      final db = DatabaseHelper();
+      final allHabitMaps = habits.map((h) => h.toMap()).toList();
+      final allLogs = await db.getAllDailyLogs();
+      final params = await MockData.calculateDynamicHomeDataParams(
+        allHabits: allHabitMaps,
+        allLogs: allLogs,
+      );
+      
       final defaultData = _homeDataRepository.createNewHomeData(
         overallScore: params['overallScore'],
         overallMessage: params['overallMessage'],
@@ -147,9 +164,17 @@ class _HomeScreenState extends State<HomeScreen> {
       body: ValueListenableBuilder(
         valueListenable: DatabaseHelper.categoriesBox.listenable(),
         builder: (context, _, __) {
-          return FutureBuilder<HomeData?>(
-            future: _loadHomeData(),
-            builder: (context, snapshot) {
+          // Rebuild when habits change
+          return ValueListenableBuilder(
+            valueListenable: DatabaseHelper.habitsBox.listenable(),
+            builder: (context, __, ___) {
+              // Rebuild when logs change
+              return ValueListenableBuilder(
+                valueListenable: DatabaseHelper.dailyLogsBox.listenable(),
+                builder: (context, ___, ____) {
+                  return FutureBuilder<HomeData?>(
+                    future: _loadHomeData(),
+                    builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
@@ -163,7 +188,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ElevatedButton(
                     onPressed: () {
                       setState(() {
-                        _homeDataFuture = _loadHomeData();
                       });
                     },
                     child: const Text('Retry'),
@@ -178,7 +202,7 @@ class _HomeScreenState extends State<HomeScreen> {
             return const Center(child: Text('No data available'));
           }
 
-              return SingleChildScrollView(
+                      return SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -203,6 +227,10 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           );
+                    },
+                  );
+                },
+              );
             },
           );
         },

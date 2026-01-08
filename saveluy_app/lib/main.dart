@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'ui/screens/appScreens.dart';
-import 'database/sample_data.dart';
+import 'data/mockData.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Initialize the database and seed sample data only if empty.
-  await SampleData.initializeApp();
+  await MockData.initializeApp();
   runApp(const SaveLuyApp());
 }
 

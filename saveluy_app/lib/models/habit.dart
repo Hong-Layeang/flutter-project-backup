@@ -16,7 +16,8 @@ enum CategoryType {
   const CategoryType(this.label, this.icon);
 
   /// Parse enum from its string name.
-  static CategoryType fromName(String name) {
+  static CategoryType fromName(String? name) {
+    if (name == null) return CategoryType.other;
     return CategoryType.values.firstWhere(
       (e) => e.name == name,
       orElse: () => CategoryType.other,
@@ -65,6 +66,8 @@ class Habit {
   final IconType icon;
   final bool showInQuickAdd;
   final CategoryType type;
+  final String? categoryId;
+  final String? categoryName;
 
   Habit({
     String? id,
@@ -73,6 +76,8 @@ class Habit {
     required this.icon,
     this.showInQuickAdd = true,
     required this.type,
+    this.categoryId,
+    this.categoryName,
   }) : id = id ?? uuid.v4();
 
   /// Serialize to Map for storage.
@@ -84,6 +89,8 @@ class Habit {
       'icon': icon.name,
       'showInQuickAdd': showInQuickAdd ? 1 : 0,
       'categoryType': type.name,
+      'categoryId': categoryId,
+      'categoryName': categoryName,
     };
   }
 
@@ -96,6 +103,8 @@ class Habit {
       icon: IconType.fromName(map['icon']),
       showInQuickAdd: map['showInQuickAdd'] == 1,
       type: CategoryType.fromName(map['categoryType']),
+      categoryId: map['categoryId'] as String?,
+      categoryName: map['categoryName'] as String?,
     );
   }
 }

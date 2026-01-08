@@ -36,6 +36,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
 	Future<AnalysisData?> _loadAnalysisData() async {
 		// Build analysis live from habits and logs to avoid stale/blank data.
 		final habits = await _habitRepo.getAllHabits();
+		final List<Category> userCategories = await _categoryRepo.getAllCategories();
 		final db = DatabaseHelper();
 
 		// Helper: map habit name to category label and image
@@ -50,6 +51,16 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
 		}
 
 		String _categoryLabelForHabit(Habit h) {
+			if (h.categoryId != null) {
+				for (final c in userCategories) {
+					if (c.id == h.categoryId) return c.name;
+				}
+			}
+
+			if (h.categoryName != null && h.categoryName!.isNotEmpty) {
+				return h.categoryName!;
+			}
+
 			final n = h.name.toLowerCase();
 			if (n.contains('online shopping')) return 'Impulse Buying';
 			if (n.contains('coffee') || n.contains('meal') || n.contains('snack')) return 'Food & Drink';
@@ -132,7 +143,6 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
 		}
 
 		// Build Category cards from user categories, overlaying counts
-		final List<Category> userCategories = await _categoryRepo.getAllCategories();
 		final List<CategoryItem> categories = [];
 		if (userCategories.isNotEmpty) {
 			for (final c in userCategories) {

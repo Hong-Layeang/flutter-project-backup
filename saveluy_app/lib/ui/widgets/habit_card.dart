@@ -34,7 +34,7 @@ class HabitCard extends StatelessWidget {
             Text(habit.quickLogText),
             const SizedBox(height: 4),
             Text(
-              habit.type.label,
+              habit.categoryName ?? habit.type.label,
               style: const TextStyle(fontSize: 12, color: Colors.grey),
             ),
           ],

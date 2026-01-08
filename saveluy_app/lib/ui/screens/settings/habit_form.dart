@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../models/habit.dart';
+import '../../../models/category.dart';
+import '../../../data/repositories/categoryRepository.dart';
 
 class HabitFormScreen extends StatefulWidget {
   final Habit? habit;
@@ -16,9 +18,17 @@ class _HabitFormScreenState extends State<HabitFormScreen> {
   final _nameController = TextEditingController();
   final _quickLogController = TextEditingController();
 
+  final CategoryRepository _categoryRepo = CategoryRepository();
+  List<Category> _categories = [];
+  bool _loadingCategories = true;
+
   IconType _selectedIcon = IconType.coffee;
-  CategoryType _selectedCategory = CategoryType.saving;
+  _CategoryChoice? _selectedCategoryChoice;
   bool _showInQuickAdd = true;
+
+  String? _initialCategoryId;
+  String? _initialCategoryName;
+  CategoryType _initialCategoryType = CategoryType.saving;
 
   bool get _isEditing => widget.habit != null;
 
@@ -60,6 +70,57 @@ class _HabitFormScreenState extends State<HabitFormScreen> {
     }
   }
 
+  CategoryType _categoryTypeForChoice(_CategoryChoice choice) {
+    return choice.type ?? CategoryType.other;
+  }
+
+  _CategoryChoice _choiceForType(CategoryType type) {
+    return _CategoryChoice.builtin(type);
+  }
+
+  List<_CategoryChoice> get _categoryChoices {
+    final builtins = CategoryType.values.map(_CategoryChoice.builtin);
+    final custom = _categories.map(_CategoryChoice.custom);
+    return [...custom, ...builtins];
+  }
+
+  _CategoryChoice _resolveSelectedCategory() {
+    if (_initialCategoryId != null) {
+      for (final c in _categories) {
+        if (c.id == _initialCategoryId) {
+          return _CategoryChoice.custom(c);
+        }
+      }
+    }
+
+    // Fallback: match by name if available (handles existing habits saved before ids were stored)
+    if (_initialCategoryName != null) {
+      for (final c in _categories) {
+        if (c.name.toLowerCase() == _initialCategoryName!.toLowerCase()) {
+          return _CategoryChoice.custom(c);
+        }
+      }
+    }
+
+    return _selectedCategoryChoice ?? _choiceForType(_initialCategoryType);
+  }
+
+  Future<void> _loadCategories() async {
+    final cats = await _categoryRepo.getAllCategories();
+    if (!mounted) return;
+    setState(() {
+      _categories = cats;
+      _loadingCategories = false;
+      _selectedCategoryChoice = _resolveSelectedCategory();
+
+      // Ensure the selected icon still belongs to the chosen category type.
+      final choices = _iconsForCategory(_categoryTypeForChoice(_selectedCategoryChoice!));
+      if (!choices.contains(_selectedIcon)) {
+        _selectedIcon = choices.first;
+      }
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -68,14 +129,23 @@ class _HabitFormScreenState extends State<HabitFormScreen> {
       _nameController.text = h.name;
       _quickLogController.text = h.quickLogText;
       _selectedIcon = h.icon;
-      _selectedCategory = h.type;
+      _initialCategoryId = h.categoryId;
+      _initialCategoryName = h.categoryName;
+      _initialCategoryType = h.type;
       _showInQuickAdd = h.showInQuickAdd;
+    } else {
+      _initialCategoryType = CategoryType.saving;
     }
+
+    _selectedCategoryChoice = _choiceForType(_initialCategoryType);
+
     // Ensure the initially selected icon is valid for the category
-    final choices = _iconsForCategory(_selectedCategory);
+    final choices = _iconsForCategory(_categoryTypeForChoice(_selectedCategoryChoice!));
     if (!choices.contains(_selectedIcon)) {
       _selectedIcon = choices.first;
     }
+
+    _loadCategories();
   }
 
   void _onSave() {
@@ -86,13 +156,18 @@ class _HabitFormScreenState extends State<HabitFormScreen> {
       return;
     }
 
+    final choice = _selectedCategoryChoice ?? _categoryChoices.first;
+    final categoryType = _categoryTypeForChoice(choice);
+
     final newHabit = Habit(
       id: widget.habit?.id,
       name: _nameController.text.trim(),
       quickLogText: _quickLogController.text.trim(),
       icon: _selectedIcon,
       showInQuickAdd: _showInQuickAdd,
-      type: _selectedCategory,
+      type: categoryType,
+      categoryId: choice.isCustom ? choice.id : null,
+      categoryName: choice.label,
     );
 
     Navigator.pop(context, newHabit);
@@ -141,7 +216,11 @@ class _HabitFormScreenState extends State<HabitFormScreen> {
             _label('Select Icon'),
             _dropdown<IconType>(
               value: _selectedIcon,
-              items: _iconsForCategory(_selectedCategory),
+              items: _iconsForCategory(
+                _categoryTypeForChoice(
+                  _selectedCategoryChoice ?? _categoryChoices.first,
+                ),
+              ),
               label: (i) => i.label,
               icon: (i) => i.iconData,
               onChanged: (v) => setState(() => _selectedIcon = v),
@@ -150,19 +229,29 @@ class _HabitFormScreenState extends State<HabitFormScreen> {
             const SizedBox(height: 20),
 
             _label('Category'),
-            _dropdown<CategoryType>(
-              value: _selectedCategory,
-              items: CategoryType.values,
-              label: (c) => c.label,
-              icon: (c) => c.icon,
-              onChanged: (v) => setState(() {
-                _selectedCategory = v;
-                final choices = _iconsForCategory(_selectedCategory);
-                if (!choices.contains(_selectedIcon)) {
-                  _selectedIcon = choices.first;
-                }
-              }),
-            ),
+            if (_loadingCategories)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: SizedBox(
+                  height: 24,
+                  width: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              )
+            else
+              _dropdown<_CategoryChoice>(
+                value: _selectedCategoryChoice ?? _categoryChoices.first,
+                items: _categoryChoices,
+                label: (c) => c.label,
+                icon: (c) => c.icon,
+                onChanged: (v) => setState(() {
+                  _selectedCategoryChoice = v;
+                  final choices = _iconsForCategory(_categoryTypeForChoice(v));
+                  if (!choices.contains(_selectedIcon)) {
+                    _selectedIcon = choices.first;
+                  }
+                }),
+              ),
             _helper('Choose which category this habit belongs to'),
             const SizedBox(height: 20),
 
@@ -348,6 +437,11 @@ class _HabitFormScreenState extends State<HabitFormScreen> {
                   _quickLogController.text.isEmpty ? 'Quick log text' : _quickLogController.text,
                   style: const TextStyle(fontSize: 13, color: Colors.grey),
                 ),
+                const SizedBox(height: 2),
+                Text(
+                  (_selectedCategoryChoice?.label ?? _categoryChoices.first.label),
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                ),
               ],
             ),
           ),
@@ -355,4 +449,42 @@ class _HabitFormScreenState extends State<HabitFormScreen> {
       ),
     );
   }
+}
+
+class _CategoryChoice {
+  final String id;
+  final String label;
+  final IconData icon;
+  final bool isCustom;
+  final CategoryType? type;
+
+  const _CategoryChoice._({
+    required this.id,
+    required this.label,
+    required this.icon,
+    required this.isCustom,
+    required this.type,
+  });
+
+  factory _CategoryChoice.custom(Category category) => _CategoryChoice._(
+        id: category.id,
+        label: category.name,
+        icon: category.icon.icon,
+        isCustom: true,
+        type: null,
+      );
+
+  factory _CategoryChoice.builtin(CategoryType type) => _CategoryChoice._(
+        id: 'builtin_${type.name}',
+        label: type.label,
+        icon: type.icon,
+        isCustom: false,
+        type: type,
+      );
+
+  @override
+  bool operator ==(Object other) => other is _CategoryChoice && other.id == id;
+
+  @override
+  int get hashCode => id.hashCode;
 }

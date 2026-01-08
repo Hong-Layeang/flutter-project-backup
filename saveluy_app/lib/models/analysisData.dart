@@ -27,7 +27,7 @@ class AnalysisData {
 
 class StreakItem {
   final String id;
-  final String analysisDataId; // Foreign key
+  final String analysisDataId;
   final String imagePath;
   final String title;
   final String subtitle;

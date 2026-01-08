@@ -387,7 +387,7 @@ class _HabitCardState extends State<HabitCard> {
                             ),
                             const SizedBox(width: 6),
                             Text(
-                              widget.habit.type.label,
+                              widget.habit.categoryName ?? widget.habit.type.label,
                               style: TextStyle(
                                 fontSize: 12,
                                 color: Colors.orange.shade600,
